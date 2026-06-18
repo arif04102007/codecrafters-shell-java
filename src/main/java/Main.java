@@ -1,4 +1,3 @@
-
 import java.util.Scanner;
 
 public class Main {
@@ -8,6 +7,11 @@ public class Main {
         while (true) {
             System.out.print("$ ");
             String input = scanner.nextLine().trim();
+            
+            if (input.equals("exit 0") || input.equals("exit")) {
+                System.exit(0);
+            }
+            
             System.out.println(input + ": command not found");
         }
     }
