@@ -26,17 +26,28 @@ public class Main {
                 continue;
             }
             
-            // Extract redirection targets, if present.
             String stdoutFile = null;
             String stderrFile = null;
+            boolean appendOut = false;
+            boolean appendErr = false;
             List<String> cleanTokens = new ArrayList<>();
             for (int i = 0; i < tokens.size(); i++) {
                 String t = tokens.get(i);
                 if ((t.equals(">") || t.equals("1>")) && i + 1 < tokens.size()) {
                     stdoutFile = tokens.get(i + 1);
+                    appendOut = false;
+                    i++;
+                } else if ((t.equals(">>") || t.equals("1>>")) && i + 1 < tokens.size()) {
+                    stdoutFile = tokens.get(i + 1);
+                    appendOut = true;
                     i++;
                 } else if (t.equals("2>") && i + 1 < tokens.size()) {
                     stderrFile = tokens.get(i + 1);
+                    appendErr = false;
+                    i++;
+                } else if (t.equals("2>>") && i + 1 < tokens.size()) {
+                    stderrFile = tokens.get(i + 1);
+                    appendErr = true;
                     i++;
                 } else {
                     cleanTokens.add(t);
@@ -54,25 +65,38 @@ public class Main {
             File outFile = (stdoutFile != null) ? resolvePath(stdoutFile) : null;
             File errFile = (stderrFile != null) ? resolvePath(stderrFile) : null;
             
+            ensureParentDir(outFile);
+            ensureParentDir(errFile);
+            
             if (command.equals("exit")) {
                 System.exit(0);
             }
             
             if (BUILTINS.contains(command)) {
-                runBuiltin(command, cmdArgs, outFile, errFile);
+                runBuiltin(command, cmdArgs, outFile, appendOut, errFile, appendErr);
                 continue;
             }
             
             String path = findExecutable(command);
             if (path != null) {
-                runProgram(command, tokens, outFile, errFile);
+                runProgram(command, tokens, outFile, appendOut, errFile, appendErr);
             } else {
                 System.out.println(command + ": command not found");
             }
         }
     }
     
-    private static void runBuiltin(String command, List<String> cmdArgs, File outFile, File errFile) {
+    private static void ensureParentDir(File file) {
+        if (file == null) {
+            return;
+        }
+        File parent = file.getParentFile();
+        if (parent != null && !parent.exists()) {
+            parent.mkdirs();
+        }
+    }
+    
+    private static void runBuiltin(String command, List<String> cmdArgs, File outFile, boolean appendOut, File errFile, boolean appendErr) {
         PrintStream originalOut = System.out;
         PrintStream originalErr = System.err;
         PrintStream redirectedOut = null;
@@ -80,11 +104,11 @@ public class Main {
         
         try {
             if (outFile != null) {
-                redirectedOut = new PrintStream(new FileOutputStream(outFile));
+                redirectedOut = new PrintStream(new FileOutputStream(outFile, appendOut));
                 System.setOut(redirectedOut);
             }
             if (errFile != null) {
-                redirectedErr = new PrintStream(new FileOutputStream(errFile));
+                redirectedErr = new PrintStream(new FileOutputStream(errFile, appendErr));
                 System.setErr(redirectedErr);
             }
             
@@ -133,7 +157,6 @@ public class Main {
         return new File(currentDir, path);
     }
     
-    // Tokenizes a command line, handling quotes, backslash escaping, and redirection operators.
     private static List<String> parseInput(String input) {
         List<String> tokens = new ArrayList<>();
         StringBuilder current = new StringBuilder();
@@ -180,7 +203,12 @@ public class Main {
                         current.setLength(0);
                         tokenStarted = false;
                     }
-                    tokens.add(">");
+                    if (i + 1 < input.length() && input.charAt(i + 1) == '>') {
+                        tokens.add(">>");
+                        i++;
+                    } else {
+                        tokens.add(">");
+                    }
                 } else if (c == ' ' || c == '\t') {
                     if (tokenStarted) {
                         tokens.add(current.toString());
@@ -198,13 +226,12 @@ public class Main {
             tokens.add(current.toString());
         }
         
-        // Merge a standalone "1" or "2" immediately before ">" into "1>" / "2>".
         List<String> merged = new ArrayList<>();
         for (String t : tokens) {
-            if (t.equals(">") && !merged.isEmpty() &&
+            if ((t.equals(">") || t.equals(">>")) && !merged.isEmpty() &&
                 (merged.get(merged.size() - 1).equals("1") || merged.get(merged.size() - 1).equals("2"))) {
                 String fd = merged.get(merged.size() - 1);
-                merged.set(merged.size() - 1, fd + ">");
+                merged.set(merged.size() - 1, fd + t);
             } else {
                 merged.add(t);
             }
@@ -265,14 +292,24 @@ public class Main {
         return null;
     }
     
-    private static void runProgram(String command, List<String> tokens, File outFile, File errFile) {
+    private static void runProgram(String command, List<String> tokens, File outFile, boolean appendOut, File errFile, boolean appendErr) {
         try {
             List<String> commandList = new ArrayList<>(tokens);
             ProcessBuilder builder = new ProcessBuilder(commandList);
             builder.directory(new File(currentDir));
             
-            builder.redirectOutput(outFile != null ? ProcessBuilder.Redirect.to(outFile) : ProcessBuilder.Redirect.INHERIT);
-            builder.redirectError(errFile != null ? ProcessBuilder.Redirect.to(errFile) : ProcessBuilder.Redirect.INHERIT);
+            if (outFile != null) {
+                builder.redirectOutput(appendOut ? ProcessBuilder.Redirect.appendTo(outFile) : ProcessBuilder.Redirect.to(outFile));
+            } else {
+                builder.redirectOutput(ProcessBuilder.Redirect.INHERIT);
+            }
+            
+            if (errFile != null) {
+                builder.redirectError(appendErr ? ProcessBuilder.Redirect.appendTo(errFile) : ProcessBuilder.Redirect.to(errFile));
+            } else {
+                builder.redirectError(ProcessBuilder.Redirect.INHERIT);
+            }
+            
             builder.redirectInput(ProcessBuilder.Redirect.INHERIT);
             
             Process process = builder.start();
