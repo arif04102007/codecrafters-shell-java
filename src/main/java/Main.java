@@ -71,7 +71,7 @@ public class Main {
         }
     }
     
-    // Tokenizes a command line, handling single- and double-quoted strings.
+    // Tokenizes a command line, handling single/double quotes and unquoted backslash escaping.
     private static List<String> parseInput(String input) {
         List<String> tokens = new ArrayList<>();
         StringBuilder current = new StringBuilder();
@@ -95,7 +95,14 @@ public class Main {
                     current.append(c);
                 }
             } else {
-                if (c == '\'') {
+                if (c == '\\') {
+                    // Outside quotes: backslash escapes the very next character literally.
+                    if (i + 1 < input.length()) {
+                        current.append(input.charAt(i + 1));
+                        i++; // skip the escaped character, already consumed
+                    }
+                    tokenStarted = true;
+                } else if (c == '\'') {
                     inSingleQuotes = true;
                     tokenStarted = true;
                 } else if (c == '"') {
