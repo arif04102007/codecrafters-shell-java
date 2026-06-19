@@ -13,35 +13,42 @@ public class Main {
         
         while (true) {
             System.out.print("$ ");
-            String input = scanner.nextLine().trim();
+            String input = scanner.nextLine();
             
-            if (input.isEmpty()) {
+            if (input.trim().isEmpty()) {
                 continue;
             }
             
-            if (input.equals("exit 0") || input.equals("exit")) {
+            List<String> tokens = parseInput(input);
+            if (tokens.isEmpty()) {
+                continue;
+            }
+            
+            String command = tokens.get(0);
+            List<String> args = tokens.subList(1, tokens.size());
+            
+            if (command.equals("exit")) {
                 System.exit(0);
             }
             
-            if (input.equals("echo") || input.startsWith("echo ")) {
-                String output = input.length() > 4 ? input.substring(5) : "";
-                System.out.println(output);
+            if (command.equals("echo")) {
+                System.out.println(String.join(" ", args));
                 continue;
             }
             
-            if (input.equals("pwd")) {
+            if (command.equals("pwd")) {
                 System.out.println(currentDir);
                 continue;
             }
             
-            if (input.equals("cd") || input.startsWith("cd ")) {
-                String arg = input.length() > 2 ? input.substring(3).trim() : "";
+            if (command.equals("cd")) {
+                String arg = args.isEmpty() ? "" : args.get(0);
                 handleCd(arg);
                 continue;
             }
             
-            if (input.equals("type") || input.startsWith("type ")) {
-                String arg = input.length() > 4 ? input.substring(5).trim() : "";
+            if (command.equals("type")) {
+                String arg = args.isEmpty() ? "" : args.get(0);
                 if (BUILTINS.contains(arg)) {
                     System.out.println(arg + " is a shell builtin");
                 } else {
@@ -55,17 +62,53 @@ public class Main {
                 continue;
             }
             
-            // Parse command and arguments
-            List<String> parts = Arrays.asList(input.split("\\s+"));
-            String command = parts.get(0);
-            
             String path = findExecutable(command);
             if (path != null) {
-                runProgram(command, parts);
+                runProgram(command, tokens);
             } else {
                 System.out.println(command + ": command not found");
             }
         }
+    }
+    
+    // Tokenizes a command line, handling single-quoted strings.
+    private static List<String> parseInput(String input) {
+        List<String> tokens = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        boolean inSingleQuotes = false;
+        boolean tokenStarted = false;
+        
+        for (int i = 0; i < input.length(); i++) {
+            char c = input.charAt(i);
+            
+            if (inSingleQuotes) {
+                if (c == '\'') {
+                    inSingleQuotes = false;
+                } else {
+                    current.append(c);
+                }
+            } else {
+                if (c == '\'') {
+                    inSingleQuotes = true;
+                    tokenStarted = true;
+                } else if (c == ' ' || c == '\t') {
+                    if (tokenStarted) {
+                        tokens.add(current.toString());
+                        current.setLength(0);
+                        tokenStarted = false;
+                    }
+                } else {
+                    current.append(c);
+                    tokenStarted = true;
+                }
+            }
+        }
+        
+        if (tokenStarted) {
+            tokens.add(current.toString());
+        }
+        
+        return tokens;
     }
     
     private static void handleCd(String targetPath) {
@@ -73,7 +116,6 @@ public class Main {
             return;
         }
         
-        // Handle ~ for home directory
         if (targetPath.equals("~")) {
             String home = System.getenv("HOME");
             if (home != null) {
@@ -121,9 +163,9 @@ public class Main {
         return null;
     }
     
-    private static void runProgram(String command, List<String> args) {
+    private static void runProgram(String command, List<String> tokens) {
         try {
-            List<String> commandList = new ArrayList<>(args);
+            List<String> commandList = new ArrayList<>(tokens);
             ProcessBuilder builder = new ProcessBuilder(commandList);
             builder.directory(new File(currentDir));
             builder.inheritIO();
