@@ -7,7 +7,7 @@ import java.util.List;
 import java.util.Scanner;
 
 public class Main {
-    private static final List<String> BUILTINS = Arrays.asList("echo", "exit", "type", "pwd", "cd");
+    private static final List<String> BUILTINS = Arrays.asList("echo", "exit", "type", "pwd", "cd", "jobs");
     private static String currentDir = System.getProperty("user.dir");
 
     public static void main(String[] argv) throws Exception {
@@ -121,6 +121,9 @@ public class Main {
                     break;
                 case "cd":
                     handleCd(cmdArgs.isEmpty() ? "" : cmdArgs.get(0));
+                    break;
+                case "jobs":
+                    // No background jobs tracked yet; empty implementation for this stage.
                     break;
                 case "type":
                     String arg = cmdArgs.isEmpty() ? "" : cmdArgs.get(0);
