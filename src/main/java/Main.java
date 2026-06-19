@@ -86,6 +86,43 @@ public class Main {
         List<List<String>> segments = new ArrayList<>();
         for (String part : parts) segments.add(parseInput(part.trim()));
 
+        // Check if any segment is a builtin
+        boolean hasBuiltin = false;
+        for (List<String> seg : segments) {
+            if (!seg.isEmpty() && (BUILTINS.contains(seg.get(0)) || seg.get(0).equals("exit"))) {
+                hasBuiltin = true;
+                break;
+            }
+        }
+
+        if (!hasBuiltin) {
+            // All external: use startPipeline for reliable streaming
+            runExternalPipeline(segments);
+        } else {
+            // Mixed: manual piping with threads
+            runMixedPipeline(segments);
+        }
+    }
+
+    private static void runExternalPipeline(List<List<String>> segments) throws Exception {
+        List<ProcessBuilder> builders = new ArrayList<>();
+        for (List<String> tokens : segments) {
+            if (tokens.isEmpty()) continue;
+            ProcessBuilder pb = new ProcessBuilder(tokens);
+            pb.directory(new File(currentDir));
+            pb.redirectError(ProcessBuilder.Redirect.INHERIT);
+            builders.add(pb);
+        }
+        builders.get(0).redirectInput(ProcessBuilder.Redirect.INHERIT);
+        builders.get(builders.size() - 1).redirectOutput(ProcessBuilder.Redirect.INHERIT);
+
+        List<Process> pipeline = ProcessBuilder.startPipeline(builders);
+        for (Process p : pipeline) p.waitFor();
+    }
+
+    private static void runMixedPipeline(List<List<String>> segments) throws Exception {
+        int n = segments.size();
+
         PipedOutputStream[] pipeOuts = new PipedOutputStream[n - 1];
         PipedInputStream[]  pipeIns  = new PipedInputStream[n - 1];
         for (int i = 0; i < n - 1; i++) {
@@ -113,13 +150,11 @@ public class Main {
                 Thread t = new Thread(() -> {
                     PrintStream oldOut = System.out;
                     InputStream oldSysIn = System.in;
-
                     try {
                         PrintStream newOut = (segOut != null)
                             ? new PrintStream(segOut, true)
                             : new PrintStream(new FileOutputStream(FileDescriptor.out), true);
                         System.setOut(newOut);
-
                         if (segIn != null) System.setIn(segIn);
 
                         runBuiltinIO(command, args);
@@ -127,7 +162,7 @@ public class Main {
                         newOut.flush();
                         if (segOut != null) segOut.close();
                     } catch (Exception e) {
-                        // ignore broken pipe etc
+                        // ignore
                     } finally {
                         System.setOut(oldOut);
                         System.setIn(oldSysIn);
