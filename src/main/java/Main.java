@@ -13,7 +13,6 @@ public class Main {
     private static String currentDir = System.getProperty("user.dir");
 
     private static final Map<Integer, Job> jobs = new LinkedHashMap<>();
-    private static int nextJobNumber = 1;
 
     private static class Job {
         Process process;
@@ -120,8 +119,7 @@ public class Main {
         List<Integer> toRemove = new ArrayList<>();
 
         for (int jobNumber : jobNumbers) {
-            Job job = jobs.get(jobNumber);
-            if (!job.process.isAlive()) {
+            if (!jobs.get(jobNumber).process.isAlive()) {
                 toRemove.add(jobNumber);
             }
         }
@@ -136,8 +134,7 @@ public class Main {
             else if (jobNumber == secondLast) marker = "-";
             else marker = " ";
 
-            String statusPadded = String.format("%-24s", "Done");
-            System.out.println("[" + jobNumber + "]" + marker + "  " + statusPadded + job.commandLine);
+            System.out.println("[" + jobNumber + "]" + marker + "  " + String.format("%-24s", "Done") + job.commandLine);
             jobs.remove(jobNumber);
         }
     }
@@ -157,8 +154,7 @@ public class Main {
             else marker = " ";
 
             boolean done = !job.process.isAlive();
-            String status = done ? "Done" : "Running";
-            String statusPadded = String.format("%-24s", status);
+            String statusPadded = String.format("%-24s", done ? "Done" : "Running");
             String suffix = done ? "" : " &";
             System.out.println("[" + jobNumber + "]" + marker + "  " + statusPadded + job.commandLine + suffix);
 
@@ -173,9 +169,7 @@ public class Main {
     private static void ensureParentDir(File file) {
         if (file == null) return;
         File parent = file.getParentFile();
-        if (parent != null && !parent.exists()) {
-            parent.mkdirs();
-        }
+        if (parent != null && !parent.exists()) parent.mkdirs();
     }
 
     private static void runBuiltin(String command, List<String> cmdArgs, File outFile, boolean appendOut, File errFile, boolean appendErr) {
@@ -213,25 +207,16 @@ public class Main {
                         System.out.println(arg + " is a shell builtin");
                     } else {
                         String execPath = findExecutable(arg);
-                        if (execPath != null) {
-                            System.out.println(arg + " is " + execPath);
-                        } else {
-                            System.out.println(arg + ": not found");
-                        }
+                        if (execPath != null) System.out.println(arg + " is " + execPath);
+                        else System.out.println(arg + ": not found");
                     }
                     break;
             }
         } catch (Exception e) {
             System.err.println("Error: " + e.getMessage());
         } finally {
-            if (redirectedOut != null) {
-                System.setOut(originalOut);
-                redirectedOut.close();
-            }
-            if (redirectedErr != null) {
-                System.setErr(originalErr);
-                redirectedErr.close();
-            }
+            if (redirectedOut != null) { System.setOut(originalOut); redirectedOut.close(); }
+            if (redirectedErr != null) { System.setErr(originalErr); redirectedErr.close(); }
         }
     }
 
@@ -296,8 +281,7 @@ public class Main {
         for (String t : tokens) {
             if ((t.equals(">") || t.equals(">>")) && !merged.isEmpty() &&
                 (merged.get(merged.size() - 1).equals("1") || merged.get(merged.size() - 1).equals("2"))) {
-                String fd = merged.get(merged.size() - 1);
-                merged.set(merged.size() - 1, fd + t);
+                merged.set(merged.size() - 1, merged.get(merged.size() - 1) + t);
             } else {
                 merged.add(t);
             }
@@ -355,7 +339,8 @@ public class Main {
             Process process = builder.start();
 
             if (background) {
-                int jobNumber = nextJobNumber++;
+                // Recycle: empty table → start at 1, otherwise max existing + 1
+                int jobNumber = jobs.isEmpty() ? 1 : jobs.keySet().stream().max(Integer::compareTo).get() + 1;
                 jobs.put(jobNumber, new Job(process, displayCmd));
                 System.out.println("[" + jobNumber + "] " + process.pid());
             } else {
