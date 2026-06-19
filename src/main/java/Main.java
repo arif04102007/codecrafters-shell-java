@@ -5,7 +5,8 @@ import java.util.List;
 import java.util.Scanner;
 
 public class Main {
-    private static final List<String> BUILTINS = Arrays.asList("echo", "exit", "type", "pwd");
+    private static final List<String> BUILTINS = Arrays.asList("echo", "exit", "type", "pwd", "cd");
+    private static String currentDir = System.getProperty("user.dir");
 
     public static void main(String[] args) throws Exception {
         Scanner scanner = new Scanner(System.in);
@@ -29,7 +30,13 @@ public class Main {
             }
             
             if (input.equals("pwd")) {
-                System.out.println(System.getProperty("user.dir"));
+                System.out.println(currentDir);
+                continue;
+            }
+            
+            if (input.equals("cd") || input.startsWith("cd ")) {
+                String arg = input.length() > 2 ? input.substring(3).trim() : "";
+                handleCd(arg);
                 continue;
             }
             
@@ -61,6 +68,29 @@ public class Main {
         }
     }
     
+    private static void handleCd(String targetPath) {
+        if (targetPath.isEmpty()) {
+            return;
+        }
+        
+        File target;
+        if (targetPath.startsWith("/")) {
+            target = new File(targetPath);
+        } else {
+            target = new File(currentDir, targetPath);
+        }
+        
+        if (target.isDirectory()) {
+            try {
+                currentDir = target.getCanonicalPath();
+            } catch (Exception e) {
+                currentDir = target.getAbsolutePath();
+            }
+        } else {
+            System.out.println("cd: " + targetPath + ": No such file or directory");
+        }
+    }
+    
     private static String findExecutable(String command) {
         String pathEnv = System.getenv("PATH");
         if (pathEnv == null) {
@@ -82,6 +112,7 @@ public class Main {
         try {
             List<String> commandList = new ArrayList<>(args);
             ProcessBuilder builder = new ProcessBuilder(commandList);
+            builder.directory(new File(currentDir));
             builder.inheritIO();
             Process process = builder.start();
             process.waitFor();
