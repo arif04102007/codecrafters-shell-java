@@ -12,6 +12,12 @@ public class Main {
                 System.exit(0);
             }
             
+            if (input.equals("echo") || input.startsWith("echo ")) {
+                String output = input.length() > 4 ? input.substring(5) : "";
+                System.out.println(output);
+                continue;
+            }
+            
             System.out.println(input + ": command not found");
         }
     }
