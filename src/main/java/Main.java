@@ -73,6 +73,19 @@ public class Main {
             return;
         }
         
+        // Handle ~ for home directory
+        if (targetPath.equals("~")) {
+            String home = System.getenv("HOME");
+            if (home != null) {
+                targetPath = home;
+            }
+        } else if (targetPath.startsWith("~/")) {
+            String home = System.getenv("HOME");
+            if (home != null) {
+                targetPath = home + targetPath.substring(1);
+            }
+        }
+        
         File target;
         if (targetPath.startsWith("/")) {
             target = new File(targetPath);
