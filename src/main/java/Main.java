@@ -38,8 +38,8 @@ public class Main {
                 continue;
             }
 
-            // Check for pipeline BEFORE normal parsing
-            if (input.contains("|")) {
+            // Pipeline detection: | outside quotes
+            if (hasPipeOutsideQuotes(input)) {
                 runPipeline(input);
                 continue;
             }
@@ -113,47 +113,66 @@ public class Main {
             String path = findExecutable(command);
             if (path != null) {
                 String displayCmd = String.join(" ", tokens);
-                runProgram(command, tokens, outFile, appendOut, errFile, appendErr, false, displayCmd);
+                runProgram(command, tokens, outFile, appendOut, errFile, appendErr, background, displayCmd);
             } else {
                 System.out.println(command + ": command not found");
             }
         }
     }
 
-    // -----------------------------------------------------------------------
-    // Pipeline execution: cmd1 | cmd2
-    // -----------------------------------------------------------------------
+    // Detect | outside of single or double quotes
+    private static boolean hasPipeOutsideQuotes(String input) {
+        boolean inSingle = false, inDouble = false;
+        for (int i = 0; i < input.length(); i++) {
+            char c = input.charAt(i);
+            if (c == '\'' && !inDouble) inSingle = !inSingle;
+            else if (c == '"' && !inSingle) inDouble = !inDouble;
+            else if (c == '|' && !inSingle && !inDouble) return true;
+        }
+        return false;
+    }
+
+    // Split on | outside quotes
+    private static List<String> splitOnPipe(String input) {
+        List<String> parts = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        boolean inSingle = false, inDouble = false;
+        for (int i = 0; i < input.length(); i++) {
+            char c = input.charAt(i);
+            if (c == '\'' && !inDouble) { inSingle = !inSingle; current.append(c); }
+            else if (c == '"' && !inSingle) { inDouble = !inDouble; current.append(c); }
+            else if (c == '|' && !inSingle && !inDouble) {
+                parts.add(current.toString().trim());
+                current.setLength(0);
+            } else {
+                current.append(c);
+            }
+        }
+        parts.add(current.toString().trim());
+        return parts;
+    }
+
     private static void runPipeline(String input) {
-        // Split on | — simple split (doesn't handle quoted pipes, fine for this stage)
-        String[] parts = input.split("\\|", 2);
-        if (parts.length != 2) {
-            System.out.println("pipeline error");
-            return;
-        }
-
-        List<String> leftTokens = parseInput(parts[0].trim());
-        List<String> rightTokens = parseInput(parts[1].trim());
-
-        if (leftTokens.isEmpty() || rightTokens.isEmpty()) {
-            return;
-        }
+        List<String> parts = splitOnPipe(input);
+        if (parts.size() < 2) return;
 
         try {
-            ProcessBuilder leftPb = new ProcessBuilder(leftTokens);
-            leftPb.directory(new File(currentDir));
-            leftPb.redirectInput(ProcessBuilder.Redirect.INHERIT);
-            leftPb.redirectError(ProcessBuilder.Redirect.INHERIT);
-            // Don't set output — we'll connect via pipe below
+            List<ProcessBuilder> builders = new ArrayList<>();
+            for (String part : parts) {
+                List<String> tokens = parseInput(part.trim());
+                if (tokens.isEmpty()) return;
+                ProcessBuilder pb = new ProcessBuilder(tokens);
+                pb.directory(new File(currentDir));
+                pb.redirectError(ProcessBuilder.Redirect.INHERIT);
+                builders.add(pb);
+            }
 
-            ProcessBuilder rightPb = new ProcessBuilder(rightTokens);
-            rightPb.directory(new File(currentDir));
-            rightPb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
-            rightPb.redirectError(ProcessBuilder.Redirect.INHERIT);
+            // First gets stdin from terminal, last sends stdout to terminal
+            builders.get(0).redirectInput(ProcessBuilder.Redirect.INHERIT);
+            builders.get(builders.size() - 1).redirectOutput(ProcessBuilder.Redirect.INHERIT);
 
-            // Use ProcessBuilder.startPipeline for Java 9+
-            List<Process> pipeline = ProcessBuilder.startPipeline(Arrays.asList(leftPb, rightPb));
+            List<Process> pipeline = ProcessBuilder.startPipeline(builders);
 
-            // Wait for all processes to finish
             for (Process p : pipeline) {
                 p.waitFor();
             }
@@ -185,6 +204,7 @@ public class Main {
             System.out.println("[" + jobNumber + "]" + marker + "  " + String.format("%-24s", "Done") + job.commandLine);
             jobs.remove(jobNumber);
         }
+        System.out.flush();
     }
 
     private static void printJobs() {
@@ -212,6 +232,7 @@ public class Main {
         for (int jobNumber : toRemove) {
             jobs.remove(jobNumber);
         }
+        System.out.flush();
     }
 
     private static void ensureParentDir(File file) {
@@ -390,6 +411,7 @@ public class Main {
                 int jobNumber = jobs.isEmpty() ? 1 : jobs.keySet().stream().max(Integer::compareTo).get() + 1;
                 jobs.put(jobNumber, new Job(process, displayCmd));
                 System.out.println("[" + jobNumber + "] " + process.pid());
+                System.out.flush();
             } else {
                 process.waitFor();
             }
