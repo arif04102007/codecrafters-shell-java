@@ -12,9 +12,18 @@ public class Main {
     private static final List<String> BUILTINS = Arrays.asList("echo", "exit", "type", "pwd", "cd", "jobs");
     private static String currentDir = System.getProperty("user.dir");
     
-    // Tracks background jobs: job number -> Process.
-    private static final Map<Integer, Process> jobs = new LinkedHashMap<>();
+    private static final Map<Integer, Job> jobs = new LinkedHashMap<>();
     private static int nextJobNumber = 1;
+    
+    private static class Job {
+        Process process;
+        String commandLine;
+        
+        Job(Process process, String commandLine) {
+            this.process = process;
+            this.commandLine = commandLine;
+        }
+    }
 
     public static void main(String[] argv) throws Exception {
         Scanner scanner = new Scanner(System.in);
@@ -32,7 +41,6 @@ public class Main {
                 continue;
             }
             
-            // Check for trailing '&' to run in background.
             boolean background = false;
             if (!tokens.isEmpty() && tokens.get(tokens.size() - 1).equals("&")) {
                 background = true;
@@ -90,14 +98,18 @@ public class Main {
             }
             
             if (BUILTINS.contains(command)) {
-                // Builtins run in the foreground regardless of '&' for this stage.
                 runBuiltin(command, cmdArgs, outFile, appendOut, errFile, appendErr);
                 continue;
             }
             
             String path = findExecutable(command);
             if (path != null) {
-                runProgram(command, tokens, outFile, appendOut, errFile, appendErr, background);
+                // Build the display command line (without redirection tokens, with trailing & if background).
+                StringBuilder displayCmd = new StringBuilder(String.join(" ", tokens));
+                if (background) {
+                    displayCmd.append(" &");
+                }
+                runProgram(command, tokens, outFile, appendOut, errFile, appendErr, background, displayCmd.toString());
             } else {
                 System.out.println(command + ": command not found");
             }
@@ -141,7 +153,7 @@ public class Main {
                     handleCd(cmdArgs.isEmpty() ? "" : cmdArgs.get(0));
                     break;
                 case "jobs":
-                    // Empty implementation for now; full listing comes in a later stage.
+                    printJobs();
                     break;
                 case "type":
                     String arg = cmdArgs.isEmpty() ? "" : cmdArgs.get(0);
@@ -168,6 +180,21 @@ public class Main {
                 System.setErr(originalErr);
                 redirectedErr.close();
             }
+        }
+    }
+    
+    private static void printJobs() {
+        int lastJobNumber = jobs.isEmpty() ? -1 : ((java.util.List<Integer>) new ArrayList<>(jobs.keySet())).get(jobs.size() - 1);
+        
+        for (Map.Entry<Integer, Job> entry : jobs.entrySet()) {
+            int jobNumber = entry.getKey();
+            Job job = entry.getValue();
+            
+            String marker = (jobNumber == lastJobNumber) ? "+" : "-";
+            String status = "Running";
+            String statusPadded = String.format("%-23s", status); // pad to 23 so total with leading space context = 24
+            
+            System.out.println("[" + jobNumber + "]" + marker + "  " + statusPadded + " " + job.commandLine);
         }
     }
     
@@ -320,7 +347,7 @@ public class Main {
         return null;
     }
     
-    private static void runProgram(String command, List<String> tokens, File outFile, boolean appendOut, File errFile, boolean appendErr, boolean background) {
+    private static void runProgram(String command, List<String> tokens, File outFile, boolean appendOut, File errFile, boolean appendErr, boolean background, String displayCmd) {
         try {
             List<String> commandList = new ArrayList<>(tokens);
             ProcessBuilder builder = new ProcessBuilder(commandList);
@@ -344,7 +371,7 @@ public class Main {
             
             if (background) {
                 int jobNumber = nextJobNumber++;
-                jobs.put(jobNumber, process);
+                jobs.put(jobNumber, new Job(process, displayCmd));
                 System.out.println("[" + jobNumber + "] " + process.pid());
             } else {
                 process.waitFor();
