@@ -3,12 +3,18 @@ import java.io.FileOutputStream;
 import java.io.PrintStream;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Scanner;
 
 public class Main {
     private static final List<String> BUILTINS = Arrays.asList("echo", "exit", "type", "pwd", "cd", "jobs");
     private static String currentDir = System.getProperty("user.dir");
+    
+    // Tracks background jobs: job number -> Process.
+    private static final Map<Integer, Process> jobs = new LinkedHashMap<>();
+    private static int nextJobNumber = 1;
 
     public static void main(String[] argv) throws Exception {
         Scanner scanner = new Scanner(System.in);
@@ -22,6 +28,17 @@ public class Main {
             }
             
             List<String> tokens = parseInput(input);
+            if (tokens.isEmpty()) {
+                continue;
+            }
+            
+            // Check for trailing '&' to run in background.
+            boolean background = false;
+            if (!tokens.isEmpty() && tokens.get(tokens.size() - 1).equals("&")) {
+                background = true;
+                tokens = tokens.subList(0, tokens.size() - 1);
+            }
+            
             if (tokens.isEmpty()) {
                 continue;
             }
@@ -73,13 +90,14 @@ public class Main {
             }
             
             if (BUILTINS.contains(command)) {
+                // Builtins run in the foreground regardless of '&' for this stage.
                 runBuiltin(command, cmdArgs, outFile, appendOut, errFile, appendErr);
                 continue;
             }
             
             String path = findExecutable(command);
             if (path != null) {
-                runProgram(command, tokens, outFile, appendOut, errFile, appendErr);
+                runProgram(command, tokens, outFile, appendOut, errFile, appendErr, background);
             } else {
                 System.out.println(command + ": command not found");
             }
@@ -123,7 +141,7 @@ public class Main {
                     handleCd(cmdArgs.isEmpty() ? "" : cmdArgs.get(0));
                     break;
                 case "jobs":
-                    // No background jobs tracked yet; empty implementation for this stage.
+                    // Empty implementation for now; full listing comes in a later stage.
                     break;
                 case "type":
                     String arg = cmdArgs.isEmpty() ? "" : cmdArgs.get(0);
@@ -212,6 +230,13 @@ public class Main {
                     } else {
                         tokens.add(">");
                     }
+                } else if (c == '&') {
+                    if (tokenStarted) {
+                        tokens.add(current.toString());
+                        current.setLength(0);
+                        tokenStarted = false;
+                    }
+                    tokens.add("&");
                 } else if (c == ' ' || c == '\t') {
                     if (tokenStarted) {
                         tokens.add(current.toString());
@@ -295,7 +320,7 @@ public class Main {
         return null;
     }
     
-    private static void runProgram(String command, List<String> tokens, File outFile, boolean appendOut, File errFile, boolean appendErr) {
+    private static void runProgram(String command, List<String> tokens, File outFile, boolean appendOut, File errFile, boolean appendErr, boolean background) {
         try {
             List<String> commandList = new ArrayList<>(tokens);
             ProcessBuilder builder = new ProcessBuilder(commandList);
@@ -316,7 +341,14 @@ public class Main {
             builder.redirectInput(ProcessBuilder.Redirect.INHERIT);
             
             Process process = builder.start();
-            process.waitFor();
+            
+            if (background) {
+                int jobNumber = nextJobNumber++;
+                jobs.put(jobNumber, process);
+                System.out.println("[" + jobNumber + "] " + process.pid());
+            } else {
+                process.waitFor();
+            }
         } catch (Exception e) {
             System.out.println(command + ": command not found");
         }
