@@ -1,6 +1,10 @@
+import java.util.Arrays;
+import java.util.List;
 import java.util.Scanner;
 
 public class Main {
+    private static final List<String> BUILTINS = Arrays.asList("echo", "exit", "type");
+
     public static void main(String[] args) throws Exception {
         Scanner scanner = new Scanner(System.in);
         
@@ -15,6 +19,16 @@ public class Main {
             if (input.equals("echo") || input.startsWith("echo ")) {
                 String output = input.length() > 4 ? input.substring(5) : "";
                 System.out.println(output);
+                continue;
+            }
+            
+            if (input.equals("type") || input.startsWith("type ")) {
+                String arg = input.length() > 4 ? input.substring(5).trim() : "";
+                if (BUILTINS.contains(arg)) {
+                    System.out.println(arg + " is a shell builtin");
+                } else {
+                    System.out.println(arg + ": not found");
+                }
                 continue;
             }
             
