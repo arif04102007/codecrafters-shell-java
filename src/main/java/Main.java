@@ -71,11 +71,12 @@ public class Main {
         }
     }
     
-    // Tokenizes a command line, handling single-quoted strings.
+    // Tokenizes a command line, handling single- and double-quoted strings.
     private static List<String> parseInput(String input) {
         List<String> tokens = new ArrayList<>();
         StringBuilder current = new StringBuilder();
         boolean inSingleQuotes = false;
+        boolean inDoubleQuotes = false;
         boolean tokenStarted = false;
         
         for (int i = 0; i < input.length(); i++) {
@@ -87,9 +88,18 @@ public class Main {
                 } else {
                     current.append(c);
                 }
+            } else if (inDoubleQuotes) {
+                if (c == '"') {
+                    inDoubleQuotes = false;
+                } else {
+                    current.append(c);
+                }
             } else {
                 if (c == '\'') {
                     inSingleQuotes = true;
+                    tokenStarted = true;
+                } else if (c == '"') {
+                    inDoubleQuotes = true;
                     tokenStarted = true;
                 } else if (c == ' ' || c == '\t') {
                     if (tokenStarted) {
