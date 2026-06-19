@@ -8,7 +8,7 @@ public class Main {
     private static final List<String> BUILTINS = Arrays.asList("echo", "exit", "type", "pwd", "cd");
     private static String currentDir = System.getProperty("user.dir");
 
-    public static void main(String[] args) throws Exception {
+    public static void main(String[] argv) throws Exception {
         Scanner scanner = new Scanner(System.in);
         
         while (true) {
@@ -25,14 +25,14 @@ public class Main {
             }
             
             String command = tokens.get(0);
-            List<String> args = tokens.subList(1, tokens.size());
+            List<String> cmdArgs = tokens.subList(1, tokens.size());
             
             if (command.equals("exit")) {
                 System.exit(0);
             }
             
             if (command.equals("echo")) {
-                System.out.println(String.join(" ", args));
+                System.out.println(String.join(" ", cmdArgs));
                 continue;
             }
             
@@ -42,13 +42,13 @@ public class Main {
             }
             
             if (command.equals("cd")) {
-                String arg = args.isEmpty() ? "" : args.get(0);
+                String arg = cmdArgs.isEmpty() ? "" : cmdArgs.get(0);
                 handleCd(arg);
                 continue;
             }
             
             if (command.equals("type")) {
-                String arg = args.isEmpty() ? "" : args.get(0);
+                String arg = cmdArgs.isEmpty() ? "" : cmdArgs.get(0);
                 if (BUILTINS.contains(arg)) {
                     System.out.println(arg + " is a shell builtin");
                 } else {
