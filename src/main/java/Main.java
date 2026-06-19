@@ -1,4 +1,6 @@
 import java.io.File;
+import java.io.FileOutputStream;
+import java.io.PrintStream;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -24,54 +26,99 @@ public class Main {
                 continue;
             }
             
+            // Extract stdout redirection target, if present.
+            String redirectFile = null;
+            List<String> cleanTokens = new ArrayList<>();
+            for (int i = 0; i < tokens.size(); i++) {
+                String t = tokens.get(i);
+                if ((t.equals(">") || t.equals("1>")) && i + 1 < tokens.size()) {
+                    redirectFile = tokens.get(i + 1);
+                    i++; // also skip the filename token
+                } else {
+                    cleanTokens.add(t);
+                }
+            }
+            tokens = cleanTokens;
+            
+            if (tokens.isEmpty()) {
+                continue;
+            }
+            
             String command = tokens.get(0);
             List<String> cmdArgs = tokens.subList(1, tokens.size());
+            
+            File outFile = (redirectFile != null) ? resolvePath(redirectFile) : null;
             
             if (command.equals("exit")) {
                 System.exit(0);
             }
             
-            if (command.equals("echo")) {
-                System.out.println(String.join(" ", cmdArgs));
-                continue;
-            }
-            
-            if (command.equals("pwd")) {
-                System.out.println(currentDir);
-                continue;
-            }
-            
-            if (command.equals("cd")) {
-                String arg = cmdArgs.isEmpty() ? "" : cmdArgs.get(0);
-                handleCd(arg);
-                continue;
-            }
-            
-            if (command.equals("type")) {
-                String arg = cmdArgs.isEmpty() ? "" : cmdArgs.get(0);
-                if (BUILTINS.contains(arg)) {
-                    System.out.println(arg + " is a shell builtin");
-                } else {
-                    String path = findExecutable(arg);
-                    if (path != null) {
-                        System.out.println(arg + " is " + path);
-                    } else {
-                        System.out.println(arg + ": not found");
-                    }
-                }
+            if (BUILTINS.contains(command)) {
+                runBuiltin(command, cmdArgs, outFile);
                 continue;
             }
             
             String path = findExecutable(command);
             if (path != null) {
-                runProgram(command, tokens);
+                runProgram(command, tokens, outFile);
             } else {
                 System.out.println(command + ": command not found");
             }
         }
     }
     
-    // Tokenizes a command line, handling single/double quotes and backslash escaping.
+    private static void runBuiltin(String command, List<String> cmdArgs, File outFile) {
+        PrintStream originalOut = System.out;
+        PrintStream redirectedOut = null;
+        
+        try {
+            if (outFile != null) {
+                redirectedOut = new PrintStream(new FileOutputStream(outFile));
+                System.setOut(redirectedOut);
+            }
+            
+            switch (command) {
+                case "echo":
+                    System.out.println(String.join(" ", cmdArgs));
+                    break;
+                case "pwd":
+                    System.out.println(currentDir);
+                    break;
+                case "cd":
+                    handleCd(cmdArgs.isEmpty() ? "" : cmdArgs.get(0));
+                    break;
+                case "type":
+                    String arg = cmdArgs.isEmpty() ? "" : cmdArgs.get(0);
+                    if (BUILTINS.contains(arg) || arg.equals("exit")) {
+                        System.out.println(arg + " is a shell builtin");
+                    } else {
+                        String execPath = findExecutable(arg);
+                        if (execPath != null) {
+                            System.out.println(arg + " is " + execPath);
+                        } else {
+                            System.out.println(arg + ": not found");
+                        }
+                    }
+                    break;
+            }
+        } catch (Exception e) {
+            System.err.println("Error: " + e.getMessage());
+        } finally {
+            if (redirectedOut != null) {
+                System.setOut(originalOut);
+                redirectedOut.close();
+            }
+        }
+    }
+    
+    private static File resolvePath(String path) {
+        if (path.startsWith("/")) {
+            return new File(path);
+        }
+        return new File(currentDir, path);
+    }
+    
+    // Tokenizes a command line, handling quotes, backslash escaping, and redirection operators.
     private static List<String> parseInput(String input) {
         List<String> tokens = new ArrayList<>();
         StringBuilder current = new StringBuilder();
@@ -94,7 +141,6 @@ public class Main {
                 } else if (c == '\\' && i + 1 < input.length() &&
                            (input.charAt(i + 1) == '"' || input.charAt(i + 1) == '\\' ||
                             input.charAt(i + 1) == '$' || input.charAt(i + 1) == '`')) {
-                    // Backslash only escapes these specific characters inside double quotes.
                     current.append(input.charAt(i + 1));
                     i++;
                 } else {
@@ -102,7 +148,6 @@ public class Main {
                 }
             } else {
                 if (c == '\\') {
-                    // Outside quotes: backslash escapes the very next character literally.
                     if (i + 1 < input.length()) {
                         current.append(input.charAt(i + 1));
                         i++;
@@ -114,6 +159,13 @@ public class Main {
                 } else if (c == '"') {
                     inDoubleQuotes = true;
                     tokenStarted = true;
+                } else if (c == '>') {
+                    if (tokenStarted) {
+                        tokens.add(current.toString());
+                        current.setLength(0);
+                        tokenStarted = false;
+                    }
+                    tokens.add(">");
                 } else if (c == ' ' || c == '\t') {
                     if (tokenStarted) {
                         tokens.add(current.toString());
@@ -131,7 +183,17 @@ public class Main {
             tokens.add(current.toString());
         }
         
-        return tokens;
+        // Merge a standalone "1" immediately before ">" into "1>".
+        List<String> merged = new ArrayList<>();
+        for (String t : tokens) {
+            if (t.equals(">") && !merged.isEmpty() && merged.get(merged.size() - 1).equals("1")) {
+                merged.set(merged.size() - 1, "1>");
+            } else {
+                merged.add(t);
+            }
+        }
+        
+        return merged;
     }
     
     private static void handleCd(String targetPath) {
@@ -186,12 +248,20 @@ public class Main {
         return null;
     }
     
-    private static void runProgram(String command, List<String> tokens) {
+    private static void runProgram(String command, List<String> tokens, File outFile) {
         try {
             List<String> commandList = new ArrayList<>(tokens);
             ProcessBuilder builder = new ProcessBuilder(commandList);
             builder.directory(new File(currentDir));
-            builder.inheritIO();
+            
+            if (outFile != null) {
+                builder.redirectOutput(outFile);
+            } else {
+                builder.redirectOutput(ProcessBuilder.Redirect.INHERIT);
+            }
+            builder.redirectError(ProcessBuilder.Redirect.INHERIT);
+            builder.redirectInput(ProcessBuilder.Redirect.INHERIT);
+            
             Process process = builder.start();
             process.waitFor();
         } catch (Exception e) {
