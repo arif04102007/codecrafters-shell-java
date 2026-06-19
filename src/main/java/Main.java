@@ -17,7 +17,7 @@ public class Main {
 
     private static class Job {
         Process process;
-        String commandLine; // without trailing '&'
+        String commandLine;
 
         Job(Process process, String commandLine) {
             this.process = process;
@@ -29,7 +29,10 @@ public class Main {
         Scanner scanner = new Scanner(System.in);
 
         while (true) {
+            reapCompletedJobs();   // <-- AUTO-REAP BEFORE EVERY PROMPT
             System.out.print("$ ");
+            System.out.flush();
+
             String input = scanner.nextLine();
 
             if (input.trim().isEmpty()) {
@@ -112,10 +115,47 @@ public class Main {
         }
     }
 
-    private static void ensureParentDir(File file) {
-        if (file == null) {
-            return;
+    // -----------------------------------------------------------------------
+    // Reap completed background jobs and print Done lines
+    // -----------------------------------------------------------------------
+    private static void reapCompletedJobs() {
+        List<Integer> jobNumbers = new ArrayList<>(jobs.keySet());
+        List<Integer> toRemove = new ArrayList<>();
+
+        // First pass: find completed jobs
+        for (int jobNumber : jobNumbers) {
+            Job job = jobs.get(jobNumber);
+            if (!job.process.isAlive()) {
+                toRemove.add(jobNumber);
+            }
         }
+
+        // Print Done lines and remove them
+        for (int jobNumber : toRemove) {
+            Job job = jobs.get(jobNumber);
+
+            // Recalculate markers based on current full list before removal
+            List<Integer> currentNumbers = new ArrayList<>(jobs.keySet());
+            int lastJob = currentNumbers.isEmpty() ? -1 : currentNumbers.get(currentNumbers.size() - 1);
+            int secondLast = currentNumbers.size() >= 2 ? currentNumbers.get(currentNumbers.size() - 2) : -1;
+
+            String marker;
+            if (jobNumber == lastJob) {
+                marker = "+";
+            } else if (jobNumber == secondLast) {
+                marker = "-";
+            } else {
+                marker = " ";
+            }
+
+            String statusPadded = String.format("%-24s", "Done");
+            System.out.println("[" + jobNumber + "]" + marker + "  " + statusPadded + job.commandLine);
+            jobs.remove(jobNumber);
+        }
+    }
+
+    private static void ensureParentDir(File file) {
+        if (file == null) return;
         File parent = file.getParentFile();
         if (parent != null && !parent.exists()) {
             parent.mkdirs();
@@ -149,6 +189,7 @@ public class Main {
                     handleCd(cmdArgs.isEmpty() ? "" : cmdArgs.get(0));
                     break;
                 case "jobs":
+                    reapCompletedJobs();   // reap inside jobs builtin too
                     printJobs();
                     break;
                 case "type":
@@ -185,8 +226,6 @@ public class Main {
         int currentJobNumber = jobNumbers.isEmpty() ? -1 : jobNumbers.get(jobNumbers.size() - 1);
         int previousJobNumber = jobNumbers.size() >= 2 ? jobNumbers.get(jobNumbers.size() - 2) : -1;
 
-        List<Integer> toRemove = new ArrayList<>();
-
         for (Map.Entry<Integer, Job> entry : jobs.entrySet()) {
             int jobNumber = entry.getKey();
             Job job = entry.getValue();
@@ -200,32 +239,17 @@ public class Main {
                 marker = " ";
             }
 
-            boolean done = !job.process.isAlive();
-            String status = done ? "Done" : "Running";
-            String statusPadded = String.format("%-24s", status);
-
-            String displayLine = job.commandLine + (done ? "" : " &");
-
-            System.out.println("[" + jobNumber + "]" + marker + "  " + statusPadded + displayLine);
-
-            if (done) {
-                toRemove.add(jobNumber);
-            }
-        }
-
-        for (int jobNumber : toRemove) {
-            jobs.remove(jobNumber);
+            // After reapCompletedJobs(), all remaining jobs are Running
+            String statusPadded = String.format("%-24s", "Running");
+            System.out.println("[" + jobNumber + "]" + marker + "  " + statusPadded + job.commandLine + " &");
         }
     }
 
     private static File resolvePath(String path) {
-        if (path.startsWith("/")) {
-            return new File(path);
-        }
+        if (path.startsWith("/")) return new File(path);
         return new File(currentDir, path);
     }
 
-    // Tokenizes a command line, handling quotes, backslash escaping, and redirection/background operators.
     private static List<String> parseInput(String input) {
         List<String> tokens = new ArrayList<>();
         StringBuilder current = new StringBuilder();
@@ -237,11 +261,8 @@ public class Main {
             char c = input.charAt(i);
 
             if (inSingleQuotes) {
-                if (c == '\'') {
-                    inSingleQuotes = false;
-                } else {
-                    current.append(c);
-                }
+                if (c == '\'') inSingleQuotes = false;
+                else current.append(c);
             } else if (inDoubleQuotes) {
                 if (c == '"') {
                     inDoubleQuotes = false;
@@ -255,10 +276,7 @@ public class Main {
                 }
             } else {
                 if (c == '\\') {
-                    if (i + 1 < input.length()) {
-                        current.append(input.charAt(i + 1));
-                        i++;
-                    }
+                    if (i + 1 < input.length()) { current.append(input.charAt(i + 1)); i++; }
                     tokenStarted = true;
                 } else if (c == '\'') {
                     inSingleQuotes = true;
@@ -267,30 +285,14 @@ public class Main {
                     inDoubleQuotes = true;
                     tokenStarted = true;
                 } else if (c == '>') {
-                    if (tokenStarted) {
-                        tokens.add(current.toString());
-                        current.setLength(0);
-                        tokenStarted = false;
-                    }
-                    if (i + 1 < input.length() && input.charAt(i + 1) == '>') {
-                        tokens.add(">>");
-                        i++;
-                    } else {
-                        tokens.add(">");
-                    }
+                    if (tokenStarted) { tokens.add(current.toString()); current.setLength(0); tokenStarted = false; }
+                    if (i + 1 < input.length() && input.charAt(i + 1) == '>') { tokens.add(">>"); i++; }
+                    else tokens.add(">");
                 } else if (c == '&') {
-                    if (tokenStarted) {
-                        tokens.add(current.toString());
-                        current.setLength(0);
-                        tokenStarted = false;
-                    }
+                    if (tokenStarted) { tokens.add(current.toString()); current.setLength(0); tokenStarted = false; }
                     tokens.add("&");
                 } else if (c == ' ' || c == '\t') {
-                    if (tokenStarted) {
-                        tokens.add(current.toString());
-                        current.setLength(0);
-                        tokenStarted = false;
-                    }
+                    if (tokenStarted) { tokens.add(current.toString()); current.setLength(0); tokenStarted = false; }
                 } else {
                     current.append(c);
                     tokenStarted = true;
@@ -298,11 +300,8 @@ public class Main {
             }
         }
 
-        if (tokenStarted) {
-            tokens.add(current.toString());
-        }
+        if (tokenStarted) tokens.add(current.toString());
 
-        // Merge a standalone "1" or "2" immediately before ">" or ">>" into "1>", "1>>", "2>", "2>>".
         List<String> merged = new ArrayList<>();
         for (String t : tokens) {
             if ((t.equals(">") || t.equals(">>")) && !merged.isEmpty() &&
@@ -318,35 +317,21 @@ public class Main {
     }
 
     private static void handleCd(String targetPath) {
-        if (targetPath.isEmpty()) {
-            return;
-        }
+        if (targetPath.isEmpty()) return;
 
         if (targetPath.equals("~")) {
             String home = System.getenv("HOME");
-            if (home != null) {
-                targetPath = home;
-            }
+            if (home != null) targetPath = home;
         } else if (targetPath.startsWith("~/")) {
             String home = System.getenv("HOME");
-            if (home != null) {
-                targetPath = home + targetPath.substring(1);
-            }
+            if (home != null) targetPath = home + targetPath.substring(1);
         }
 
-        File target;
-        if (targetPath.startsWith("/")) {
-            target = new File(targetPath);
-        } else {
-            target = new File(currentDir, targetPath);
-        }
+        File target = targetPath.startsWith("/") ? new File(targetPath) : new File(currentDir, targetPath);
 
         if (target.isDirectory()) {
-            try {
-                currentDir = target.getCanonicalPath();
-            } catch (Exception e) {
-                currentDir = target.getAbsolutePath();
-            }
+            try { currentDir = target.getCanonicalPath(); }
+            catch (Exception e) { currentDir = target.getAbsolutePath(); }
         } else {
             System.out.println("cd: " + targetPath + ": No such file or directory");
         }
@@ -354,38 +339,26 @@ public class Main {
 
     private static String findExecutable(String command) {
         String pathEnv = System.getenv("PATH");
-        if (pathEnv == null) {
-            return null;
-        }
+        if (pathEnv == null) return null;
 
-        String[] dirs = pathEnv.split(File.pathSeparator);
-        for (String dir : dirs) {
+        for (String dir : pathEnv.split(File.pathSeparator)) {
             File file = new File(dir, command);
-            if (file.isFile() && file.canExecute()) {
-                return file.getPath();
-            }
+            if (file.isFile() && file.canExecute()) return file.getPath();
         }
-
         return null;
     }
 
-    private static void runProgram(String command, List<String> tokens, File outFile, boolean appendOut, File errFile, boolean appendErr, boolean background, String displayCmd) {
+    private static void runProgram(String command, List<String> tokens, File outFile, boolean appendOut,
+                                    File errFile, boolean appendErr, boolean background, String displayCmd) {
         try {
-            List<String> commandList = new ArrayList<>(tokens);
-            ProcessBuilder builder = new ProcessBuilder(commandList);
+            ProcessBuilder builder = new ProcessBuilder(new ArrayList<>(tokens));
             builder.directory(new File(currentDir));
 
-            if (outFile != null) {
-                builder.redirectOutput(appendOut ? ProcessBuilder.Redirect.appendTo(outFile) : ProcessBuilder.Redirect.to(outFile));
-            } else {
-                builder.redirectOutput(ProcessBuilder.Redirect.INHERIT);
-            }
+            if (outFile != null) builder.redirectOutput(appendOut ? ProcessBuilder.Redirect.appendTo(outFile) : ProcessBuilder.Redirect.to(outFile));
+            else builder.redirectOutput(ProcessBuilder.Redirect.INHERIT);
 
-            if (errFile != null) {
-                builder.redirectError(appendErr ? ProcessBuilder.Redirect.appendTo(errFile) : ProcessBuilder.Redirect.to(errFile));
-            } else {
-                builder.redirectError(ProcessBuilder.Redirect.INHERIT);
-            }
+            if (errFile != null) builder.redirectError(appendErr ? ProcessBuilder.Redirect.appendTo(errFile) : ProcessBuilder.Redirect.to(errFile));
+            else builder.redirectError(ProcessBuilder.Redirect.INHERIT);
 
             builder.redirectInput(ProcessBuilder.Redirect.INHERIT);
 
