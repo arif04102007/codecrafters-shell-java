@@ -1,4 +1,5 @@
 import java.io.File;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Scanner;
@@ -12,6 +13,10 @@ public class Main {
         while (true) {
             System.out.print("$ ");
             String input = scanner.nextLine().trim();
+            
+            if (input.isEmpty()) {
+                continue;
+            }
             
             if (input.equals("exit 0") || input.equals("exit")) {
                 System.exit(0);
@@ -38,7 +43,16 @@ public class Main {
                 continue;
             }
             
-            System.out.println(input + ": command not found");
+            // Parse command and arguments
+            List<String> parts = Arrays.asList(input.split("\\s+"));
+            String command = parts.get(0);
+            
+            String path = findExecutable(command);
+            if (path != null) {
+                runProgram(command, parts);
+            } else {
+                System.out.println(command + ": command not found");
+            }
         }
     }
     
@@ -57,5 +71,17 @@ public class Main {
         }
         
         return null;
+    }
+    
+    private static void runProgram(String command, List<String> args) {
+        try {
+            List<String> commandList = new ArrayList<>(args);
+            ProcessBuilder builder = new ProcessBuilder(commandList);
+            builder.inheritIO();
+            Process process = builder.start();
+            process.waitFor();
+        } catch (Exception e) {
+            System.out.println(command + ": command not found");
+        }
     }
 }
