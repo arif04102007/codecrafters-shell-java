@@ -38,6 +38,12 @@ public class Main {
                 continue;
             }
 
+            // Check for pipeline BEFORE normal parsing
+            if (input.contains("|")) {
+                runPipeline(input);
+                continue;
+            }
+
             List<String> tokens = parseInput(input);
             if (tokens.isEmpty()) {
                 continue;
@@ -107,10 +113,52 @@ public class Main {
             String path = findExecutable(command);
             if (path != null) {
                 String displayCmd = String.join(" ", tokens);
-                runProgram(command, tokens, outFile, appendOut, errFile, appendErr, background, displayCmd);
+                runProgram(command, tokens, outFile, appendOut, errFile, appendErr, false, displayCmd);
             } else {
                 System.out.println(command + ": command not found");
             }
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Pipeline execution: cmd1 | cmd2
+    // -----------------------------------------------------------------------
+    private static void runPipeline(String input) {
+        // Split on | — simple split (doesn't handle quoted pipes, fine for this stage)
+        String[] parts = input.split("\\|", 2);
+        if (parts.length != 2) {
+            System.out.println("pipeline error");
+            return;
+        }
+
+        List<String> leftTokens = parseInput(parts[0].trim());
+        List<String> rightTokens = parseInput(parts[1].trim());
+
+        if (leftTokens.isEmpty() || rightTokens.isEmpty()) {
+            return;
+        }
+
+        try {
+            ProcessBuilder leftPb = new ProcessBuilder(leftTokens);
+            leftPb.directory(new File(currentDir));
+            leftPb.redirectInput(ProcessBuilder.Redirect.INHERIT);
+            leftPb.redirectError(ProcessBuilder.Redirect.INHERIT);
+            // Don't set output — we'll connect via pipe below
+
+            ProcessBuilder rightPb = new ProcessBuilder(rightTokens);
+            rightPb.directory(new File(currentDir));
+            rightPb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
+            rightPb.redirectError(ProcessBuilder.Redirect.INHERIT);
+
+            // Use ProcessBuilder.startPipeline for Java 9+
+            List<Process> pipeline = ProcessBuilder.startPipeline(Arrays.asList(leftPb, rightPb));
+
+            // Wait for all processes to finish
+            for (Process p : pipeline) {
+                p.waitFor();
+            }
+        } catch (Exception e) {
+            System.out.println("pipeline error: " + e.getMessage());
         }
     }
 
@@ -339,7 +387,6 @@ public class Main {
             Process process = builder.start();
 
             if (background) {
-                // Recycle: empty table → start at 1, otherwise max existing + 1
                 int jobNumber = jobs.isEmpty() ? 1 : jobs.keySet().stream().max(Integer::compareTo).get() + 1;
                 jobs.put(jobNumber, new Job(process, displayCmd));
                 System.out.println("[" + jobNumber + "] " + process.pid());
