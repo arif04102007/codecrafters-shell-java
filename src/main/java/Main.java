@@ -5,7 +5,7 @@ import java.util.List;
 import java.util.Scanner;
 
 public class Main {
-    private static final List<String> BUILTINS = Arrays.asList("echo", "exit", "type");
+    private static final List<String> BUILTINS = Arrays.asList("echo", "exit", "type", "pwd");
 
     public static void main(String[] args) throws Exception {
         Scanner scanner = new Scanner(System.in);
@@ -25,6 +25,11 @@ public class Main {
             if (input.equals("echo") || input.startsWith("echo ")) {
                 String output = input.length() > 4 ? input.substring(5) : "";
                 System.out.println(output);
+                continue;
+            }
+            
+            if (input.equals("pwd")) {
+                System.out.println(System.getProperty("user.dir"));
                 continue;
             }
             
